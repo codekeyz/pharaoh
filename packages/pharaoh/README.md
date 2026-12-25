@@ -56,6 +56,13 @@ void main() async {
 
 See the [Pharaoh Examples](https://github.com/codekeyz/pharaoh/tree/main/pharaoh_examples) directory for more practical use-cases.
 
+The built-in body parser accepts up to 1 MiB per request by default and returns
+HTTP 413 for larger bodies. Set a different limit when creating the app:
+
+```dart
+final app = Pharaoh(maxBodyBytes: 5 * 1024 * 1024);
+```
+
 ## Philosophy
 
 Pharaoh emerges as a backend framework, inspired by the likes of ExpressJS, to empower developers in building comprehensive server-side applications using Dart. The driving force behind Pharaoh's creation is a strong belief in the potential of Dart to serve as the primary language for developing the entire architecture of a company's product. Just as the JavaScript ecosystem has evolved, Pharaoh aims to contribute to the Dart ecosystem, providing a foundation for building scalable and feature-rich server-side applications.

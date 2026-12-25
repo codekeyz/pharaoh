@@ -48,6 +48,20 @@ void main() {
           .test();
     });
 
+    test('awaits an asynchronous route handler', () async {
+      final app = Pharaoh()
+        ..get('/', (req, res) async {
+          await Future<void>.delayed(const Duration(milliseconds: 1));
+          return res.ok('complete');
+        });
+
+      await (await request<Pharaoh>(app))
+          .get('/')
+          .expectStatus(200)
+          .expectBody('complete')
+          .test();
+    });
+
     test('should chain middlewares in the right order', () async {
       final listResultList = <int>[];
 

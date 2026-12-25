@@ -83,6 +83,13 @@ abstract class SessionStore {
 
 class InMemoryStore extends SessionStore {
   final Map<String, Session> _sessionsMap = {};
+  final int maxSessions;
+
+  InMemoryStore({this.maxSessions = 10000}) {
+    if (maxSessions <= 0) {
+      throw ArgumentError.value(maxSessions, 'maxSessions', 'Must be positive');
+    }
+  }
 
   @override
   void clear() => _sessionsMap.clear();
@@ -91,11 +98,25 @@ class InMemoryStore extends SessionStore {
   void destroy(String sessionId) => _sessionsMap.remove(sessionId);
 
   @override
-  List<Session> get sessions => _sessionsMap.values.toList();
+  List<Session> get sessions {
+    _sessionsMap.removeWhere((_, session) => !session.valid);
+    return _sessionsMap.values.toList();
+  }
 
   @override
-  void set(String sessionId, Session value) => _sessionsMap[sessionId] = value;
+  void set(String sessionId, Session value) {
+    _sessionsMap.remove(sessionId);
+    if (_sessionsMap.length >= maxSessions) {
+      _sessionsMap.remove(_sessionsMap.keys.first);
+    }
+    _sessionsMap[sessionId] = value;
+  }
 
   @override
-  Session? get(String sessionId) => _sessionsMap[sessionId];
+  Session? get(String sessionId) {
+    final session = _sessionsMap.remove(sessionId);
+    if (session == null || !session.valid) return null;
+    _sessionsMap[sessionId] = session;
+    return session;
+  }
 }

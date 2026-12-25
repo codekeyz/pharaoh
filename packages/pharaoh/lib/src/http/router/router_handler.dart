@@ -47,10 +47,12 @@ extension MiddlewareChainExtension on Middleware {
       );
 }
 
-Middleware useRequestHandler(RequestHandler handler) =>
-    (req, res, next_) async {
-      final result = await handler(req, res);
-      next_(result);
+Middleware useRequestHandler(RequestHandler handler) => (req, res, next_) {
+      final result = handler(req, res);
+      if (result is Future) {
+        return result.then((value) => next_(value));
+      }
+      return next_(result);
     };
 
 Future<ReqRes> executeHandlers(
@@ -60,11 +62,11 @@ Future<ReqRes> executeHandlers(
   var result = reqRes;
   final iterator = handlers.iterator;
 
-  Future<void> handleChain([dynamic nr_, Middleware? mdw]) async {
+  FutureOr<void> handleChain([dynamic nr_, Middleware? mdw]) {
     result = result.merge(nr_);
-    if (mdw == null || result.res.ended) return;
+    if (mdw == null || result.res.ended) return null;
 
-    return await mdw.call(
+    return mdw.call(
       result.req,
       result.res,
       ([nr_, chain]) => handleChain(nr_, chain),
@@ -72,7 +74,8 @@ Future<ReqRes> executeHandlers(
   }
 
   while (iterator.moveNext()) {
-    await handleChain(null, iterator.current);
+    final pending = handleChain(null, iterator.current);
+    if (pending is Future) await pending;
     if (result.res.ended) break;
   }
 

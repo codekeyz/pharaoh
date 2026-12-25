@@ -37,6 +37,16 @@ class _$TestStore implements SessionStore {
 }
 
 void main() {
+  test('InMemoryStore evicts the least recently used session', () {
+    final store = InMemoryStore(maxSessions: 2);
+    store.set('first', Session('first'));
+    store.set('second', Session('second'));
+    expect(store.get('first'), isNotNull);
+    store.set('third', Session('third'));
+    expect(store.get('second'), isNull);
+    expect(store.sessions, hasLength(2));
+  });
+
   group('session_middleware', () {
     group('genId option', () {
       test('should provide default generator', () async {
@@ -164,10 +174,7 @@ void main() {
                 'pharaoh.sid=s%3A4badf56b-ab39-4d77-8992-934c995772da.vqiT1VnWppTRhR2pr4F4vb9Oxrbn67E0n0txjKD0qJ4; Path=/'
           })
           .expectStatus(500)
-          .expectJsonBody(containsPair(
-            'error',
-            "Exception: Session store not available",
-          ))
+          .expectJsonBody({'error': 'Internal Server Error'})
           .test();
     });
 
@@ -197,6 +204,43 @@ void main() {
           .test();
 
       expect(store.sessions, hasLength(1));
+    });
+
+    test('loads a session without cookieParser', () async {
+      final store = InMemoryStore();
+      final app = Pharaoh()
+        ..use(sessionMdw(secret: 'session-secret', store: store))
+        ..get('/', (req, res) {
+          final count = (req.session?['count'] as int? ?? 0) + 1;
+          req.session?['count'] = count;
+          return res.json({'count': count});
+        });
+
+      final first = await (await request<Pharaoh>(app)).get('/').actual;
+      final cookie = first.headers[HttpHeaders.setCookieHeader]!;
+      await (await request<Pharaoh>(app))
+          .get('/', headers: {HttpHeaders.cookieHeader: cookie})
+          .expectStatus(200)
+          .expectJsonBody({'count': 2})
+          .test();
+      expect(store.sessions, hasLength(1));
+    });
+
+    test('rejects a session cookie signed with a different secret', () async {
+      final store = InMemoryStore();
+      store.set('known-id', Session('known-id', data: {'admin': true}));
+      final app = Pharaoh()
+        ..use(cookieParser(opts: const CookieOpts(secret: 'wrong-secret')))
+        ..use(sessionMdw(secret: 'session-secret', store: store))
+        ..get('/', (req, res) => res.json(req.session?['admin'] ?? false));
+      final forged = bakeCookie('pharaoh.sid', 'known-id',
+          const CookieOpts(secret: 'wrong-secret', signed: true));
+
+      await (await request<Pharaoh>(app))
+          .get('/', headers: {HttpHeaders.cookieHeader: forged.toString()})
+          .expectStatus(200)
+          .expectBody('false')
+          .test();
     });
 
     group('saveUninitialized option', () {
@@ -269,8 +313,7 @@ void main() {
         await (await request<Pharaoh>(app))
             .get('/')
             .expectStatus(500)
-            .expectJsonBody(containsPair('error', "Exception: Boom shakalaka"))
-            .test();
+            .expectJsonBody({'error': 'Internal Server Error'}).test();
       });
     });
 

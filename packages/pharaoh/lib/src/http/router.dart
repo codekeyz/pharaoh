@@ -30,7 +30,8 @@ typedef OnErrorCallback = FutureOr<Response> Function(
 abstract class Pharaoh implements RouterContract {
   static _$GroupRouter get router => _$GroupRouter();
 
-  factory Pharaoh() => _$PharaohImpl();
+  factory Pharaoh({int maxBodyBytes = 1024 * 1024}) =>
+      _$PharaohImpl(maxBodyBytes: maxBodyBytes);
 
   static ViewEngine? viewEngine;
 
@@ -64,9 +65,14 @@ class _$PharaohImpl extends RouterContract
     viewRenderHook,
   ];
 
-  _$PharaohImpl() {
+  _$PharaohImpl({required int maxBodyBytes}) {
+    if (maxBodyBytes <= 0) {
+      throw ArgumentError.value(
+          maxBodyBytes, 'maxBodyBytes', 'Must be positive');
+    }
     useSpanner(Spanner());
-    use(bodyParser);
+    use((req, res, next) =>
+        bodyParser(req, res, next, maxBodyBytes: maxBodyBytes));
   }
 
   @override
@@ -117,7 +123,7 @@ class _$PharaohImpl extends RouterContract
 
     try {
       final result = await resolveAndExecuteHandlers(request, response);
-      return forward(httpReq, result.res);
+      return await forward(httpReq, result.res);
     } catch (error, trace) {
       requestError = (exception: error, trace: trace);
     }
@@ -125,13 +131,7 @@ class _$PharaohImpl extends RouterContract
     if (_onErrorCb == null) {
       return forward(
         httpReq,
-        response.json(
-          {
-            'error': requestError.exception.toString(),
-            'trace': requestError.trace.toString()
-          },
-          statusCode: HttpStatus.internalServerError,
-        ),
+        response.internalServerError(),
       );
     }
 
@@ -155,15 +155,17 @@ class _$PharaohImpl extends RouterContract
       req.params.addAll(routeResult.params);
     }
 
-    for (final hook in _requestHooks.whereNot((e) => e.onBefore == null)) {
-      reqRes = await hook.onBefore!.call(req, reqRes.res);
+    for (final hook in _requestHooks) {
+      final onBefore = hook.onBefore;
+      if (onBefore != null) reqRes = await onBefore(req, reqRes.res);
     }
 
     reqRes = await executeHandlers(resolvedHandlers, reqRes);
     if (!reqRes.res.ended) reqRes = reqRes.merge(routeNotFound());
 
-    for (final hook in _requestHooks.whereNot((e) => e.onAfter == null)) {
-      reqRes = await hook.onAfter!.call(reqRes.req, reqRes.res);
+    for (final hook in _requestHooks) {
+      final onAfter = hook.onAfter;
+      if (onAfter != null) reqRes = await onAfter(reqRes.req, reqRes.res);
     }
 
     return reqRes;

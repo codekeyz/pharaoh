@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:pharaoh/pharaoh.dart';
 import 'package:pharaoh_jwt_auth/pharaoh_jwt_auth.dart';
@@ -34,6 +35,15 @@ void main() {
           .expectBody('"Format is Authorization: Bearer [token]"')
           .test(),
     );
+
+    test('rejects a Bearer header without a token', () async {
+      await (await request<Pharaoh>(app))
+          .get('/users/me',
+              headers: {HttpHeaders.authorizationHeader: 'Bearer '})
+          .expectStatus(401)
+          .expectBody('"Format is Authorization: Bearer [token]"')
+          .test();
+    });
 
     test(
       'should reject on expired token',

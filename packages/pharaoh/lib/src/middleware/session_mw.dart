@@ -2,11 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:collection/collection.dart';
 import 'package:uuid/uuid.dart';
 
 import '../http/cookie.dart';
 import '../http/request.dart';
+import '../http/response.dart';
 import '../http/router.dart';
 import '../utils/utils.dart';
 
@@ -35,8 +35,9 @@ typedef GenSessionIdFunc = FutureOr<String> Function(Request request);
 /// function that returns a string that will be used as a session ID.
 /// Session ID is generated from [uuid]-[v4] by default.
 ///
-/// - [store] The session store instance, defaults to a new MemoryStore
-/// instance.
+/// - [store] The session store instance, defaults to a new InMemoryStore
+/// instance limited to 10,000 sessions. Provide a persistent store for
+/// multi-process deployments.
 ///
 /// - [cookie] Settings object for the session ID cookie. The default
 /// value is `{ path: '/', httpOnly: true, secure: false, maxAge: null }`.
@@ -68,8 +69,20 @@ Middleware sessionMdw({
     if (!req.path.startsWith(opts.path)) return next();
     if (req.session?.valid ?? false) return next();
 
-    final reqSid =
-        req.signedCookies.firstWhereOrNull((e) => e.name == name)?.value;
+    // Verify the session cookie with this middleware's secret, independently of
+    // whether cookieParser was installed (or which secret it was given).
+    String? reqSid;
+    for (final rawCookie in req.actual.cookies) {
+      if (rawCookie.name != name) continue;
+      try {
+        if (rawCookie.signed) {
+          reqSid = unsignValue(rawCookie.actualStr, opts.secret!);
+        }
+      } on FormatException {
+        // Treat malformed cookies as missing and issue a fresh session.
+      }
+      break;
+    }
     if (reqSid != null) {
       var result = await sessionStore.get(reqSid);
       if (result != null && result.valid) {
@@ -92,16 +105,20 @@ Middleware sessionMdw({
 }
 
 final sessionPreResponseHook = RequestHook(
-  onAfter: (req, res) async {
+  onAfter: (req, res) {
     final session = req.session;
     final reqRes = (req: req, res: res);
     if (session == null) return reqRes;
 
-    if (session.saveUninitialized || session.resave || session.modified) {
-      await session.save();
-      res = res.withCookie(session.cookie!);
-    }
-
-    return (req: req, res: res);
+    return _saveSession(req, res, session);
   },
 );
+
+Future<ReqRes> _saveSession(Request req, Response res, Session session) async {
+  if (session.saveUninitialized || session.resave || session.modified) {
+    await session.save();
+    res = res.withCookie(session.cookie!);
+  }
+
+  return (req: req, res: res);
+}

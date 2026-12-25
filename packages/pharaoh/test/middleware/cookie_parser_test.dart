@@ -59,6 +59,30 @@ void main() {
             .test();
       });
 
+      test('does not expose signed cookies without a secret', () async {
+        final app = Pharaoh()
+          ..use(cookieParser())
+          ..get('/', (req, res) => res.json(req.signedCookies.length));
+
+        await (await request(app))
+            .get('/', headers: {HttpHeaders.cookieHeader: 'name=s%3Aforged'})
+            .expectStatus(200)
+            .expectBody('0')
+            .test();
+      });
+
+      test('ignores malformed signed cookies', () async {
+        final app = Pharaoh()
+          ..use(cookieParser(opts: const CookieOpts(secret: 'secret')))
+          ..get('/', (req, res) => res.json(req.signedCookies.length));
+
+        await (await request(app))
+            .get('/', headers: {HttpHeaders.cookieHeader: 'name=s%3Ano-dot'})
+            .expectStatus(200)
+            .expectBody('0')
+            .test();
+      });
+
       test('should leave unsigned cookies as they are', () async {
         const opts = CookieOpts(secret: 'foo bar baz', signed: true);
         final app = Pharaoh()

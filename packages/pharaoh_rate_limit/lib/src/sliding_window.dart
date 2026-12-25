@@ -8,12 +8,17 @@ class SlidingWindowRateLimiter implements RateLimiter {
   final int _maxRequests;
   final Duration _windowSize;
   final Map<String, _SlidingWindow> _windows = {};
+  int _accessCount = 0;
 
   SlidingWindowRateLimiter({
     required int maxRequests,
     required Duration windowSize,
   })  : _maxRequests = maxRequests,
-        _windowSize = windowSize;
+        _windowSize = windowSize {
+    if (maxRequests <= 0 || windowSize <= Duration.zero) {
+      throw ArgumentError('Maximum requests and window size must be positive');
+    }
+  }
 
   @override
   bool allowRequest(String key) {
@@ -35,16 +40,17 @@ class SlidingWindowRateLimiter implements RateLimiter {
 
   @override
   void cleanup() {
-    final now = DateTime.now();
-    final cutoff = now.subtract(_windowSize.multiply(2));
-
     _windows.removeWhere((key, window) {
       window._cleanup();
-      return window.requests.isEmpty || window.requests.first.isBefore(cutoff);
+      return window.requests.isEmpty;
     });
   }
 
   _SlidingWindow _getWindow(String key) {
+    if (++_accessCount >= 256) {
+      cleanup();
+      _accessCount = 0;
+    }
     final window = _windows[key];
     if (window == null) {
       return _windows[key] = _SlidingWindow(_maxRequests, _windowSize);
@@ -82,11 +88,5 @@ class _SlidingWindow {
     final cutoff = now.subtract(windowSize);
 
     requests.removeWhere((timestamp) => timestamp.isBefore(cutoff));
-  }
-}
-
-extension on Duration {
-  Duration multiply(int factor) {
-    return Duration(microseconds: inMicroseconds * factor);
   }
 }

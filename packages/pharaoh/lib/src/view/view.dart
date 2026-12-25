@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:isolate';
 
 import '../http/body.dart';
+import '../http/request.dart';
+import '../http/response.dart';
 import '../http/router.dart';
 import '../utils/exceptions.dart';
 
@@ -18,23 +20,29 @@ class ViewRenderData {
 }
 
 final viewRenderHook = RequestHook(
-  onAfter: (req, res) async {
+  onAfter: (req, res) {
     final viewData = res.viewToRender;
     final reqRes = (req: req, res: res);
     if (viewData == null) return reqRes;
 
-    final viewEngine = Pharaoh.viewEngine;
-    if (viewEngine == null) throw PharaohException('No view engine found');
-
-    try {
-      final result = await Isolate.run(
-        () => viewEngine.render(viewData.name, viewData.data),
-      );
-      res = res.end()..body = Body(result);
-    } catch (e) {
-      throw PharaohException.value('Failed to render view ${viewData.name}', e);
-    }
-
-    return reqRes.merge(res);
+    return _renderView(req, res, viewData);
   },
 );
+
+Future<ReqRes> _renderView(
+    Request req, Response res, ViewRenderData viewData) async {
+  final reqRes = (req: req, res: res);
+  final viewEngine = Pharaoh.viewEngine;
+  if (viewEngine == null) throw PharaohException('No view engine found');
+
+  try {
+    final result = await Isolate.run(
+      () => viewEngine.render(viewData.name, viewData.data),
+    );
+    res = res.end()..body = Body(result);
+  } catch (e) {
+    throw PharaohException.value('Failed to render view ${viewData.name}', e);
+  }
+
+  return reqRes.merge(res);
+}

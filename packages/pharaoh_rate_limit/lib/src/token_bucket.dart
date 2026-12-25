@@ -11,6 +11,7 @@ class TokenBucketRateLimiter implements RateLimiter {
   final int _refillRate;
   final Duration _refillInterval;
   final Map<String, _TokenBucket> _buckets = {};
+  int _accessCount = 0;
 
   TokenBucketRateLimiter({
     required int capacity,
@@ -18,7 +19,12 @@ class TokenBucketRateLimiter implements RateLimiter {
     Duration refillInterval = const Duration(seconds: 1),
   })  : _capacity = capacity,
         _refillRate = refillRate,
-        _refillInterval = refillInterval;
+        _refillInterval = refillInterval {
+    if (capacity <= 0 || refillRate <= 0 || refillInterval <= Duration.zero) {
+      throw ArgumentError(
+          'Capacity, refill rate, and interval must be positive');
+    }
+  }
 
   @override
   bool allowRequest(String key) {
@@ -39,8 +45,8 @@ class TokenBucketRateLimiter implements RateLimiter {
 
     final tokensNeeded = _capacity - bucket.tokens;
     final timeToRefill = Duration(
-        milliseconds:
-            (_refillInterval.inMilliseconds * tokensNeeded / _refillRate)
+        microseconds:
+            (_refillInterval.inMicroseconds * tokensNeeded / _refillRate)
                 .round());
 
     return bucket.lastRefill.add(timeToRefill);
@@ -49,18 +55,29 @@ class TokenBucketRateLimiter implements RateLimiter {
   @override
   void cleanup() {
     final now = DateTime.now();
-    final cutoff = now.subtract(Duration(hours: 1));
+    final refillPeriods = (_capacity / _refillRate).ceil();
+    final fullRefillTime =
+        Duration(microseconds: _refillInterval.inMicroseconds * refillPeriods);
+    final idleTime = fullRefillTime > const Duration(hours: 1)
+        ? fullRefillTime
+        : const Duration(hours: 1);
+    final cutoff = now.subtract(idleTime);
 
-    _buckets.removeWhere((key, bucket) => bucket.lastRefill.isBefore(cutoff));
+    _buckets.removeWhere((key, bucket) => bucket.lastAccess.isBefore(cutoff));
   }
 
   _TokenBucket _getBucket(String key) {
+    if (++_accessCount >= 256) {
+      cleanup();
+      _accessCount = 0;
+    }
     final bucket = _buckets[key];
     if (bucket == null) {
       return _buckets[key] =
           _TokenBucket(_capacity, _refillRate, _refillInterval);
     }
 
+    bucket.lastAccess = DateTime.now();
     bucket._refill();
     return bucket;
   }
@@ -73,10 +90,12 @@ class _TokenBucket {
 
   int tokens;
   DateTime lastRefill;
+  DateTime lastAccess;
 
   _TokenBucket(this.capacity, this.refillRate, this.refillInterval)
       : tokens = capacity,
-        lastRefill = DateTime.now();
+        lastRefill = DateTime.now(),
+        lastAccess = DateTime.now();
 
   bool consume() {
     _refill();
@@ -93,7 +112,7 @@ class _TokenBucket {
 
     if (timeSinceLastRefill >= refillInterval) {
       final intervalsElapsed =
-          timeSinceLastRefill.inMilliseconds / refillInterval.inMilliseconds;
+          timeSinceLastRefill.inMicroseconds / refillInterval.inMicroseconds;
       final tokensToAdd = (intervalsElapsed * refillRate).floor();
 
       tokens = min(capacity, tokens + tokensToAdd);
