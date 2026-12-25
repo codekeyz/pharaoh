@@ -222,11 +222,13 @@ class Spanner {
 
       rootNode = (childNode ?? parametricNode)!;
 
-      final definition = parametricNode?.findMatchingDefinition(
-        method,
-        routePart,
-        terminal: isLastPart,
-      );
+      final definition = childNode == null
+          ? parametricNode?.findMatchingDefinition(
+              method,
+              routePart,
+              terminal: isLastPart,
+            )
+          : null;
 
       /// If we don't find a matching path or a matching definition, then
       /// use wildcard if we have any registered
@@ -266,14 +268,16 @@ class Spanner {
 
   @pragma('vm:prefer-inline')
   List<String> getRoutePathSegments(Object route) {
+    // Request URIs are attacker controlled and commonly unique. Retaining each
+    // one here would grow the router's cache without a bound.
+    if (route is Uri) return route.pathSegments;
+
     final cached = _pathCache[route];
     if (cached != null) return cached;
 
     late final List<String> segments;
 
-    if (route is Uri) {
-      segments = route.pathSegments;
-    } else if (identical(route, BASE_PATH)) {
+    if (identical(route, BASE_PATH)) {
       segments = const <String>[];
     } else if (identical(route, WildcardNode.key)) {
       segments = const [WildcardNode.key];
@@ -288,6 +292,7 @@ class Spanner {
       }
     }
 
+    if (_pathCache.length >= 1024) _pathCache.clear();
     return _pathCache[route] = segments;
   }
 }
@@ -305,13 +310,17 @@ final class RouteResult {
   Iterable<dynamic>? _cachedValues;
   Iterable<dynamic> get values {
     if (_cachedValues != null) return _cachedValues!;
-    _values.sort((a, b) => a.index.compareTo(b.index));
+    if (_values.length > 1) {
+      _values.sort((a, b) => a.index.compareTo(b.index));
+    }
     return _cachedValues = _values.map((e) => e.value);
   }
 
   Map<String, dynamic>? _cachedParams;
   Map<String, dynamic> get params {
     if (_cachedParams != null) return _cachedParams!;
-    return {for (final entry in _params) entry.name: entry.value};
+    return _cachedParams = {
+      for (final entry in _params) entry.name: entry.value
+    };
   }
 }

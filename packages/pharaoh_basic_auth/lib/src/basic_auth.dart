@@ -24,18 +24,24 @@ typedef GetRealm = String Function(Request req);
 /// You can set the realm (the realm identifies the system to authenticate against and can be used by clients to save credentials) of the challenge
 /// by passing a static string or a function that gets passed the request object and is expected to return the challenge
 Middleware basicAuth({
-  final Authorizer? authorizer,
-  final UnAuthorizedResponse? unauthorizedResponse,
-  final Map<String, String>? users,
-  final bool challenge = false,
-  final GetRealm? realm,
+  Authorizer? authorizer,
+  UnAuthorizedResponse? unauthorizedResponse,
+  Map<String, String>? users,
+  bool challenge = false,
+  GetRealm? realm,
 }) {
   return (req, res, next) async {
     void bounceRequest() {
       if (challenge) {
         String challengeString = 'Basic';
         var realmName = realm?.call(req);
-        if (realmName != null) challengeString += ' realm="$realmName"';
+        if (realmName != null) {
+          final safeRealm = realmName
+              .replaceAll(RegExp(r'[\x00-\x1f\x7f]'), '')
+              .replaceAll(r'\', r'\\')
+              .replaceAll('"', r'\"');
+          challengeString += ' realm="$safeRealm"';
+        }
         res.header(HttpHeaders.wwwAuthenticateHeader, challengeString);
       }
       final errorMsg = unauthorizedResponse?.call(req);
@@ -47,11 +53,22 @@ Middleware basicAuth({
       return bounceRequest();
     }
 
-    var authParts = (authHeader.last as String).split(' ');
-    if (authParts[0].toLowerCase() != 'basic') return bounceRequest();
-    authParts = String.fromCharCodes(base64.decode(authParts.last)).split(':');
+    final header = authHeader.last;
+    if (header is! String) return bounceRequest();
+    final match =
+        RegExp(r'^Basic\s+([^\s]+)$', caseSensitive: false).firstMatch(header);
+    if (match == null) return bounceRequest();
 
-    final username = authParts.first, userpass = authParts.last;
+    String credentials;
+    try {
+      credentials = latin1.decode(base64.decode(match.group(1)!));
+    } on FormatException {
+      return bounceRequest();
+    }
+    final separator = credentials.indexOf(':');
+    if (separator < 0) return bounceRequest();
+    final username = credentials.substring(0, separator);
+    final userpass = credentials.substring(separator + 1);
     final secret = users?[username];
 
     final a = authorizer != null && await authorizer.call(username, userpass);

@@ -13,20 +13,26 @@ Middleware cookieParser({CookieOpts opts = const CookieOpts()}) {
     final rawcookies = req.actual.cookies;
     if (rawcookies.isEmpty) return next();
 
-    final unSignedCookies = rawcookies.where((e) => !e.signed).toList();
-    var signedCookies = rawcookies.where((e) => e.signed).toList();
-
+    final unSignedCookies = <Cookie>[];
+    final signedCookies = <Cookie>[];
     final secret = opts.secret;
-    if (secret != null && signedCookies.isNotEmpty) {
-      final verifiedCookies = <Cookie>[];
-
-      for (final cookie in signedCookies) {
-        var realValue = unsignValue(cookie.actualStr, secret);
-        if (realValue != null) {
-          verifiedCookies.add(cookie..value = Uri.encodeComponent(realValue));
+    for (final cookie in rawcookies) {
+      try {
+        if (!cookie.signed) {
+          unSignedCookies.add(cookie);
+          continue;
         }
+        // A signed cookie is trusted only after verification with this parser's
+        // secret. Without a secret it must not be exposed to request handlers.
+        if (secret == null) continue;
+        final realValue = unsignValue(cookie.actualStr, secret);
+        if (realValue != null) {
+          signedCookies
+              .add(Cookie(cookie.name, Uri.encodeComponent(realValue)));
+        }
+      } on FormatException {
+        // Ignore malformed percent encoding in a client-supplied cookie.
       }
-      signedCookies = verifiedCookies;
     }
 
     req[RequestContext.cookies] = unSignedCookies;

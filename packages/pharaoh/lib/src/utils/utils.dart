@@ -41,8 +41,10 @@ String signValue(String value, String secret) {
 /// Unsign and decode the given [input] with [secret],
 /// returning `null` if the signature is invalid.
 String? unsignValue(String input, String secret) {
-  var tentativeValue = input.substring(0, input.lastIndexOf('.'));
-  var expectedInput = signValue(tentativeValue, secret);
+  final separator = input.lastIndexOf('.');
+  if (separator <= 0 || separator == input.length - 1) return null;
+  final tentativeValue = input.substring(0, separator);
+  final expectedInput = signValue(tentativeValue, secret);
   final valid = safeCompare(expectedInput, input);
   return valid ? tentativeValue : null;
 }

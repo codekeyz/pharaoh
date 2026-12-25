@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:pharaoh/pharaoh.dart';
 import 'package:pharaoh_basic_auth/src/basic_auth.dart';
 import 'package:spookie/spookie.dart';
@@ -81,6 +83,33 @@ void main() {
             .expectStatus(200)
             .test(),
       );
+
+      test('rejects malformed base64 credentials', () async {
+        await (await request<Pharaoh>(app))
+            .get(endpoint,
+                headers: {HttpHeaders.authorizationHeader: 'Basic !!!'})
+            .expectStatus(401)
+            .test();
+      });
+
+      test('rejects credentials without a colon', () async {
+        await (await request<Pharaoh>(app))
+            .get(endpoint,
+                headers: {HttpHeaders.authorizationHeader: 'Basic QWRtaW4='})
+            .expectStatus(401)
+            .test();
+      });
+
+      test('allows colons in passwords', () async {
+        final colonApp = Pharaoh()
+          ..use(basicAuth(users: {'Admin': 'part:two'}))
+          ..get('/', (req, res) => res.ok('allowed'));
+        await (await request<Pharaoh>(colonApp))
+            .auth('Admin', 'part:two')
+            .get('/')
+            .expectStatus(200)
+            .test();
+      });
     });
 
     group('custom authorizer', () {

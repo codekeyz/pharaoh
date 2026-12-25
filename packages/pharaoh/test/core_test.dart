@@ -10,11 +10,7 @@ void main() {
       await (await request(app))
           .get('/')
           .expectStatus(500)
-          .expectJsonBody(allOf(
-            containsPair('error', 'Invalid argument(s): Some weird error'),
-            contains('trace'),
-          ))
-          .test();
+          .expectJsonBody({'error': 'Internal Server Error'}).test();
     });
 
     test('should use onError callback if provided', () async {

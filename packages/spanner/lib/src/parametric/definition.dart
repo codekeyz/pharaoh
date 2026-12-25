@@ -25,7 +25,8 @@ ParameterDefinition buildParamDefinition(String part) {
     return _singleParamDefn(matches.first);
   }
 
-  return CompositeParameterDefinition._(matches.map(_singleParamDefn));
+  return CompositeParameterDefinition._(
+      matches.map(_singleParamDefn).toList(growable: false));
 }
 
 abstract class ParameterDefinition implements HandlerStore {
@@ -93,13 +94,15 @@ class SingleParameterDefn extends ParameterDefinition with HandlerStoreMixin {
 
 class CompositeParameterDefinition extends ParameterDefinition
     implements HandlerStore {
-  final Iterable<SingleParameterDefn> parts;
+  final List<SingleParameterDefn> parts;
   final SingleParameterDefn _maybeTerminalPart;
 
   CompositeParameterDefinition._(this.parts) : _maybeTerminalPart = parts.last;
 
   @override
-  String get templateStr => parts.map((e) => e.templateStr).join();
+  String get templateStr => _templateStr;
+
+  late final String _templateStr = parts.map((e) => e.templateStr).join();
 
   @override
   String get name => parts.map((e) => e.name).join('|');
@@ -107,7 +110,7 @@ class CompositeParameterDefinition extends ParameterDefinition
   @override
   String get key => parts.map((e) => e.key).join('|');
 
-  RegExp get _template => buildRegexFromTemplate(templateStr);
+  late final RegExp _template = buildRegexFromTemplate(templateStr);
 
   @override
   bool get terminal => _maybeTerminalPart.terminal;

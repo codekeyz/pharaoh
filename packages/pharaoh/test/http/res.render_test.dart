@@ -63,11 +63,7 @@ void main() {
           .get('/')
           .expectStatus(500)
           .expectContentType('application/json; charset=utf-8')
-          .expectJsonBody(containsPair(
-            'error',
-            "Pharaoh Error: Failed to render view products ---> Instance of \'_Exception\'",
-          ))
-          .test();
+          .expectJsonBody({'error': 'Internal Server Error'}).test();
     });
 
     test('should err when no view engine', () async {
@@ -77,11 +73,7 @@ void main() {
       await (await request(app))
           .get('/')
           .expectStatus(500)
-          .expectJsonBody(containsPair(
-            'error',
-            'Pharaoh Error(s): No view engine found',
-          ))
-          .test();
+          .expectJsonBody({'error': 'Internal Server Error'}).test();
     });
   });
 }

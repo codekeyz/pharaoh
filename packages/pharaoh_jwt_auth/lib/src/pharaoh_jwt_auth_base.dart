@@ -13,12 +13,19 @@ Middleware jwtAuth({required FutureOr<JWTKey> Function() secret}) {
       next(res.unauthorized(data: message));
     }
 
-    final _ = req.headers[HttpHeaders.authorizationHeader];
-    if (_ is! Iterable) return reject(_tokenNotFound);
-    final tokenParts = _.first.toString().split(' ');
-    if (tokenParts.first != 'Bearer') return reject(_tokenMalformed);
-    final token = tokenParts.last;
-    if (JWT.tryDecode(token) == null) return reject(_tokenMalformed);
+    final authorization = req.headers[HttpHeaders.authorizationHeader];
+    if (authorization is! Iterable || authorization.isEmpty) {
+      return reject(_tokenNotFound);
+    }
+    final header = authorization.first;
+    if (header is! String) return reject(_tokenMalformed);
+    final match = RegExp(
+      r'^Bearer\s+([^\s]+)$',
+      caseSensitive: false,
+    ).firstMatch(header);
+    if (match == null) return reject(_tokenMalformed);
+    final token = match.group(1)!;
+    if (token.split('.').length != 3) return reject(_tokenMalformed);
 
     final key = await Future.sync(secret);
     try {

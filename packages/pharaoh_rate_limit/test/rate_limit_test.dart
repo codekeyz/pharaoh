@@ -6,6 +6,26 @@ import 'package:pharaoh_rate_limit/src/rate_limit_middleware.dart';
 void main() {
   group('Rate Limiting', () {
     group('TokenBucketRateLimiter', () {
+      test('rejects a zero refill interval', () {
+        expect(
+          () => TokenBucketRateLimiter(
+            capacity: 1,
+            refillRate: 1,
+            refillInterval: Duration.zero,
+          ),
+          throwsArgumentError,
+        );
+      });
+
+      test('supports sub-millisecond refill intervals', () {
+        final limiter = TokenBucketRateLimiter(
+          capacity: 1,
+          refillRate: 1,
+          refillInterval: Duration(microseconds: 500),
+        );
+        expect(limiter.allowRequest('test'), isTrue);
+        expect(() => limiter.allowRequest('test'), returnsNormally);
+      });
       test('should allow requests within capacity', () {
         final limiter = TokenBucketRateLimiter(
           capacity: 3,
@@ -33,6 +53,15 @@ void main() {
     });
 
     group('SlidingWindowRateLimiter', () {
+      test('rejects a nonpositive request limit', () {
+        expect(
+          () => SlidingWindowRateLimiter(
+            maxRequests: 0,
+            windowSize: Duration(seconds: 1),
+          ),
+          throwsArgumentError,
+        );
+      });
       test('should allow requests within limit', () {
         final limiter = SlidingWindowRateLimiter(
           maxRequests: 2,
